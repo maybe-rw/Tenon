@@ -13,8 +13,8 @@ public class TenonCliApplication {
     public static void main(String[] args) {
         SpringApplication app = new SpringApplication(TenonCliApplication.class);
         app.setWebApplicationType(WebApplicationType.NONE);
-        try (ConfigurableApplicationContext ctx = app.run(args)) {
-            System.out.println("tenon " + TenonVersion.VERSION);
-        }
+        ConfigurableApplicationContext ctx = app.run(args);
+        int exitCode = ctx.getBean(CliRunner.class).run(args);
+        System.exit(SpringApplication.exit(ctx, () -> exitCode));
     }
 }

@@ -24,6 +24,15 @@
       <artifactId>spring-boot-starter</artifactId>
     </dependency>
     <dependency>
+      <groupId>tools.jackson.core</groupId>
+      <artifactId>jackson-databind</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.jline</groupId>
+      <artifactId>jline</artifactId>
+      <version>3.30.17</version>
+    </dependency>
+    <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-test</artifactId>
       <scope>test</scope>
@@ -43,6 +52,9 @@
           <skip>false</skip>
           <imageName>tenon</imageName>
           <mainClass>io.github.tenon.cli.TenonCliApplication</mainClass>
+          <buildArgs>
+            <buildArg>--enable-native-access=ALL-UNNAMED</buildArg>
+          </buildArgs>
         </configuration>
       </plugin>
     </plugins>
