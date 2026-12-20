@@ -11,6 +11,10 @@ import org.springframework.context.ConfigurableApplicationContext;
 public class TenonCliApplication {
 
     public static void main(String[] args) {
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            System.out.flush();
+            System.err.flush();
+        }, "tenon-shutdown"));
         SpringApplication app = new SpringApplication(TenonCliApplication.class);
         app.setWebApplicationType(WebApplicationType.NONE);
         ConfigurableApplicationContext ctx = app.run(args);
