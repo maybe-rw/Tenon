@@ -1,0 +1,21 @@
+Tenon Agent 测试样例文件
+======================
+
+项目名称: Tenon
+版本: 0.1.0-SNAPSHOT
+状态: 开发中
+
+HELLO WORLD tenon
+second line for readFile offset/limit test
+
+待办事项:
+1. 验证 readFile 与 grep 工具
+2. 验证 edit 工具：把下面这行里的 old-value 替换为 new-value
+3. 当前占位值: old-value
+
+配置示例:
+model=qwen3.8-max
+provider=qianwen
+temperature=0.2
+
+备注: 这是一份用于手动测试文件工具（readFile / edit / grep / glob）的虚构数据，可以随意修改或删除。

@@ -9,7 +9,7 @@ public final class ModelResolver {
     public record ResolvedModel(ProviderInfo provider, String rawModelId, LanguageModel model) {}
 
     private static final List<String> DETECTION_ORDER = List.of(
-            "anthropic", "openai", "deepseek", "alibaba", "google", "xai", "zhipu", "moonshotai");
+            "qianwen", "anthropic", "openai", "deepseek", "alibaba", "google", "xai", "zhipu", "moonshotai");
 
     private ModelResolver() {}
 
@@ -48,8 +48,9 @@ public final class ModelResolver {
             }
         }
         throw new ProviderConfigException(
-                "No API key found. Set one of: ANTHROPIC_API_KEY, OPENAI_API_KEY, DEEPSEEK_API_KEY, ALIBABA_API_KEY,"
-                        + " GOOGLE_GENERATIVE_AI_API_KEY, XAI_API_KEY, ZHIPU_API_KEY, MOONSHOT_API_KEY,"
+                "No API key found. Set one of: TOKEN_PLAN_API_KEY (Qianwen Token Plan), ANTHROPIC_API_KEY,"
+                        + " OPENAI_API_KEY, DEEPSEEK_API_KEY, ALIBABA_API_KEY, GOOGLE_GENERATIVE_AI_API_KEY,"
+                        + " XAI_API_KEY, ZHIPU_API_KEY, MOONSHOT_API_KEY,"
                         + " or pass --model <provider>:<model> with OPENAI_COMPATIBLE_API_KEY.");
     }
 

@@ -11,6 +11,7 @@ public record CliArgs(
         boolean plan,
         boolean continueSession,
         boolean trust,
+        boolean plain,
         String resume,
         String name,
         String model,
@@ -25,6 +26,7 @@ public record CliArgs(
         boolean plan = false;
         boolean continueSession = false;
         boolean trust = false;
+        boolean plain = false;
         String resume = null;
         String name = null;
         String model = null;
@@ -56,6 +58,7 @@ public record CliArgs(
                     case "--plan" -> plan = true;
                     case "-c", "--continue" -> continueSession = true;
                     case "--trust" -> trust = true;
+                    case "--plain" -> plain = true;
                     case "-m", "--model" -> model = value != null ? value : nextValue(args, ++i, option);
                     case "--resume" -> resume = value != null ? value : nextValue(args, ++i, option);
                     case "--name" -> name = value != null ? value : nextValue(args, ++i, option);
@@ -76,6 +79,7 @@ public record CliArgs(
                 plan,
                 continueSession,
                 trust,
+                plain,
                 resume,
                 name,
                 model,

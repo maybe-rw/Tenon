@@ -18,6 +18,17 @@ class ModelResolverTest {
 
     @Test
     void autoDetectsFirstProviderWithKeyInOrder() {
+        ModelResolver.ResolvedModel qianwen = ModelResolver.resolve(null, env(Map.of("TOKEN_PLAN_API_KEY", "sk-sp-test")));
+        assertEquals("qianwen", qianwen.provider().name());
+        assertEquals("qwen3.8-max", qianwen.rawModelId());
+        OpenAiCompatibleProvider qianwenProvider = assertInstanceOf(OpenAiCompatibleProvider.class, qianwen.model());
+        assertEquals("qianwen", qianwenProvider.providerId());
+        assertEquals("qwen3.8-max", qianwenProvider.modelId());
+
+        ModelResolver.ResolvedModel qianwenWins = ModelResolver.resolve(
+                null, env(Map.of("TOKEN_PLAN_API_KEY", "sk-sp-test", "DEEPSEEK_API_KEY", "d")));
+        assertEquals("qianwen", qianwenWins.provider().name());
+
         ModelResolver.ResolvedModel deepseek = ModelResolver.resolve(null, env(Map.of("DEEPSEEK_API_KEY", "k")));
         assertEquals("deepseek", deepseek.provider().name());
         assertEquals("deepseek-flash", deepseek.rawModelId());
@@ -30,6 +41,19 @@ class ModelResolverTest {
         assertEquals("anthropic", anthropic.provider().name());
         assertEquals("claude-sonnet-5", anthropic.rawModelId());
         assertInstanceOf(AnthropicProvider.class, anthropic.model());
+    }
+
+    @Test
+    void resolvesQianwenTokenPlanModelsExplicitly() {
+        ModelResolver.ResolvedModel resolved = ModelResolver.resolve(
+                "qianwen:qwen3.8-flash", env(Map.of("TOKEN_PLAN_API_KEY", "sk-sp-test")));
+
+        assertEquals("qianwen", resolved.provider().name());
+        assertEquals("qwen3.8-flash", resolved.rawModelId());
+
+        ModelResolver.ResolvedModel byProviderName = ModelResolver.resolve(
+                "qianwen", env(Map.of("TOKEN_PLAN_API_KEY", "sk-sp-test")));
+        assertEquals("qwen3.8-max", byProviderName.rawModelId());
     }
 
     @Test

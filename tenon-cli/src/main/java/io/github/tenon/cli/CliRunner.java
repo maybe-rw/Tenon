@@ -26,6 +26,9 @@ import io.github.tenon.core.provider.ModelResolver;
 import io.github.tenon.core.tool.AskUserHandler;
 import io.github.tenon.core.tool.AskUserOption;
 import io.github.tenon.core.tools.BuiltinTools;
+import io.github.tenon.cli.tui.JlineTuiTerminal;
+import io.github.tenon.cli.tui.TuiApp;
+import io.github.tenon.cli.tui.TuiTerminal;
 
 import org.springframework.stereotype.Component;
 
@@ -148,6 +151,25 @@ public class CliRunner {
             err.println("tenon: " + message(e));
             return 1;
         }
+        if (!parsed.plain() && in == System.in && out == System.out) {
+            TuiTerminal tuiTerminal = null;
+            try {
+                tuiTerminal = JlineTuiTerminal.openIfInteractive();
+            } catch (IOException | RuntimeException ignored) {
+                tuiTerminal = null;
+            }
+            if (tuiTerminal != null) {
+                TuiApp app = new TuiApp(
+                        tuiTerminal,
+                        binding.model(),
+                        binding.displayName(),
+                        workingDirectory,
+                        configFor(parsed),
+                        parsed.trust(),
+                        parsed.plan());
+                return app.run();
+            }
+        }
         BufferedReader reader = newReader();
         AgentLoop loop = newLoop(parsed, binding, reader);
         LoopState state = newState(parsed);
@@ -204,11 +226,16 @@ public class CliRunner {
         return true;
     }
 
-    private AgentLoop newLoop(CliArgs parsed, ModelBinding binding, BufferedReader reader) {
+    private AgentConfig configFor(CliArgs parsed) {
         AgentConfig config = AgentConfig.defaults();
         if (parsed.maxTurns() != null) {
             config = config.withMaxTurns(parsed.maxTurns());
         }
+        return config;
+    }
+
+    private AgentLoop newLoop(CliArgs parsed, ModelBinding binding, BufferedReader reader) {
+        AgentConfig config = configFor(parsed);
         PermissionManager permissions = new PermissionManager(
                 workingDirectory, request -> promptPermission(request, reader), parsed.trust());
         AskUserHandler askUser = (question, options) -> promptAskUser(question, options, reader);
@@ -308,6 +335,7 @@ public class CliRunner {
                   -m, --model <spec>      Model as <provider>:<model> or provider name
                       --plan              Start in plan mode (read-only exploration)
                       --trust             Auto-approve ask-level tools except destructive commands
+                      --plain             Use the simple line REPL instead of the full-screen TUI
                       --max-turns <n>     Maximum model rounds per message
                       --name <name>       Session name (reserved for peers)
                   -c, --continue          Resume latest session (not available yet)

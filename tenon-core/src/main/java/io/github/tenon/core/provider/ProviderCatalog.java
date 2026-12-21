@@ -7,6 +7,22 @@ public final class ProviderCatalog {
 
     private static final List<ProviderInfo> PROVIDERS = List.of(
             new ProviderInfo(
+                    "qianwen",
+                    "Qianwen Token Plan",
+                    ProviderProtocol.OPENAI_COMPATIBLE,
+                    "TOKEN_PLAN_API_KEY",
+                    "qianwen:qwen3.8-max",
+                    "https://platform.qianwenai.com/home/api-keys",
+                    "https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1",
+                    List.of(
+                            model("qianwen:qwen4-max", "Qwen4 Max", "Latest Qwen reasoning flagship", true),
+                            model("qianwen:qwen3.8-max", "Qwen3.8 Max", "Reasoning, vision, and text flagship", true),
+                            model("qianwen:qwen3.8-flash", "Qwen3.8 Flash", "Fast multimodal model", true),
+                            model("qianwen:qwen3.7-plus", "Qwen3.7 Plus", "Balanced model", true),
+                            model("qianwen:qwen3.6-flash", "Qwen3.6 Flash", "Lightweight multimodal model", true),
+                            model("qianwen:deepseek-v4.1-flash", "DeepSeek V4.1 Flash", "Third-party model on Token Plan", true),
+                            model("qianwen:glm-5.3", "GLM-5.3", "Third-party text model on Token Plan", false))),
+            new ProviderInfo(
                     "anthropic",
                     "Anthropic",
                     ProviderProtocol.ANTHROPIC,

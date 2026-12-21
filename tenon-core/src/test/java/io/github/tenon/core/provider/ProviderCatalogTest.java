@@ -17,8 +17,21 @@ class ProviderCatalogTest {
         List<String> names = ProviderCatalog.providers().stream().map(ProviderInfo::name).toList();
 
         assertEquals(
-                List.of("anthropic", "openai", "deepseek", "alibaba", "google", "xai", "zhipu", "moonshotai", "custom"),
+                List.of(
+                        "qianwen", "anthropic", "openai", "deepseek", "alibaba", "google", "xai", "zhipu",
+                        "moonshotai", "custom"),
                 names);
+    }
+
+    @Test
+    void qianwenTokenPlanProviderUsesOfficialBaseUrlAndEnvKey() {
+        ProviderInfo qianwen = ProviderCatalog.find("qianwen").orElseThrow();
+
+        assertEquals("TOKEN_PLAN_API_KEY", qianwen.envKey());
+        assertEquals("https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1", qianwen.baseUrl());
+        assertEquals(ProviderProtocol.OPENAI_COMPATIBLE, qianwen.protocol());
+        assertEquals("qwen3.8-max", qianwen.findModel(qianwen.defaultModel()).orElseThrow().rawId());
+        assertTrue(qianwen.findModel("qianwen:qwen3.8-flash").isPresent());
     }
 
     @Test

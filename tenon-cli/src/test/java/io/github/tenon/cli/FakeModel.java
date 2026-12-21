@@ -14,21 +14,21 @@ import io.github.tenon.core.provider.ChatRequest;
 import io.github.tenon.core.provider.LanguageModel;
 import io.github.tenon.core.provider.ModelEvent;
 
-final class FakeModel implements LanguageModel {
+public final class FakeModel implements LanguageModel {
 
-    interface Round {
+    public interface Round {
         void run(ChatRequest request, Consumer<ModelEvent> listener, AbortSignal abort);
     }
 
     private final Deque<Round> rounds = new ArrayDeque<>();
     private final List<ChatRequest> requests = new ArrayList<>();
 
-    FakeModel then(Round round) {
+    public FakeModel then(Round round) {
         rounds.add(round);
         return this;
     }
 
-    FakeModel thenText(String... chunks) {
+    public FakeModel thenText(String... chunks) {
         return then((request, listener, abort) -> {
             for (String chunk : chunks) {
                 listener.accept(new ModelEvent.TextDelta(chunk));
@@ -37,12 +37,12 @@ final class FakeModel implements LanguageModel {
         });
     }
 
-    FakeModel thenToolCalls(ToolCall... calls) {
+    public FakeModel thenToolCalls(ToolCall... calls) {
         return then((request, listener, abort) ->
                 listener.accept(new ModelEvent.Completed(FinishReason.TOOL_CALLS, List.of(calls), Usage.ZERO)));
     }
 
-    List<ChatRequest> requests() {
+    public List<ChatRequest> requests() {
         return requests;
     }
 
