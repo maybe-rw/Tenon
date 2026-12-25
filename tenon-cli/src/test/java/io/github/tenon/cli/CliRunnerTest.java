@@ -10,6 +10,7 @@ import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -18,8 +19,12 @@ import io.github.tenon.core.model.AssistantMessage;
 import io.github.tenon.core.model.Message;
 import io.github.tenon.core.model.TextPart;
 import io.github.tenon.core.model.ToolCall;
+import io.github.tenon.core.model.Usage;
 import io.github.tenon.core.model.UserMessage;
 import io.github.tenon.core.provider.ProviderConfigException;
+import io.github.tenon.core.session.SessionData;
+import io.github.tenon.core.session.SessionMeta;
+import io.github.tenon.core.session.SessionStore;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import tools.jackson.databind.ObjectMapper;
@@ -49,7 +54,8 @@ class CliRunnerTest {
                 outStream(),
                 errStream(),
                 tempDir,
-                args -> new CliRunner.ModelBinding(model, "fake:model"));
+                args -> new CliRunner.ModelBinding(model, "fake:model"),
+                tempDir.resolve("home"));
     }
 
     private String outText() {
@@ -118,13 +124,129 @@ class CliRunnerTest {
     }
 
     @Test
-    void resumeAndContinueReportNotAvailable() {
-        assertEquals(2, runner("", new FakeModel()).run(new String[] {"--continue"}));
-        assertTrue(errText().contains("session resume is not available yet"));
+    void sessionsFlagListsSavedSessionsAndHandlesEmptyStore() {
+        assertEquals(0, runner("", new FakeModel()).run(new String[] {"--sessions"}));
+        assertEquals("No saved sessions.", outText().trim());
 
+        out.reset();
+        FakeModel model = new FakeModel().thenText("ok");
+        assertEquals(0, runner("", model).run(new String[] {"-p", "list me please"}));
+        SessionMeta meta = new SessionStore(tempDir).latest().orElseThrow();
+        assertEquals("list me please", meta.title());
+        assertEquals(2, meta.messageCount());
+        assertEquals("fake:model", meta.model());
+
+        out.reset();
         err.reset();
-        assertEquals(2, runner("", new FakeModel()).run(new String[] {"--resume", "abc"}));
-        assertTrue(errText().contains("session resume is not available yet"));
+        assertEquals(0, runner("", new FakeModel()).run(new String[] {"--sessions"}));
+        String listed = outText();
+        assertTrue(listed.contains("Saved sessions"), listed);
+        assertTrue(listed.contains(meta.id()), listed);
+        assertTrue(listed.contains("list me please"), listed);
+        assertTrue(listed.contains("2 msgs"), listed);
+        assertTrue(listed.contains("fake:model"), listed);
+    }
+
+    @Test
+    void continueResumesLatestSessionWithRecordedModelWhenModelNotGiven() throws Exception {
+        FakeModel first = new FakeModel().thenText("saved reply");
+        assertEquals(0, runner("", first).run(new String[] {"-p", "remember alpha"}));
+
+        FakeModel second = new FakeModel().thenText("second reply");
+        List<String> requestedModels = new ArrayList<>();
+        CliRunner resuming = new CliRunner(
+                new ByteArrayInputStream("what did I say?".getBytes(StandardCharsets.UTF_8)),
+                outStream(),
+                errStream(),
+                tempDir,
+                args -> {
+                    requestedModels.add(args.model());
+                    return new CliRunner.ModelBinding(second, "fake:model");
+                },
+                tempDir.resolve("home"));
+        out.reset();
+        err.reset();
+
+        int exitCode = resuming.run(new String[] {"--continue", "-p", "what did I say?"});
+
+        assertEquals(0, exitCode);
+        assertEquals(List.of("fake:model"), requestedModels);
+        assertEquals("second reply\n", outText());
+        assertEquals(1, second.requests().size());
+        List<Message> sent = second.requests().getFirst().messages();
+        assertEquals(3, sent.size());
+        assertEquals("remember alpha", textOf(sent.get(0)));
+        assertEquals("saved reply", textOf(sent.get(1)));
+        assertEquals("what did I say?", textOf(sent.get(2)));
+
+        SessionStore store = new SessionStore(tempDir);
+        SessionData data = store.load(store.latest().orElseThrow().id());
+        assertEquals(4, data.messages().size());
+        assertEquals(new Usage(20, 10, 0, 0), data.usage());
+        assertEquals("remember alpha", data.meta().title());
+    }
+
+    @Test
+    void resumeByPrefixAndErrorsForMissingOrConflictingFlags() {
+        FakeModel first = new FakeModel().thenText("stored");
+        assertEquals(0, runner("", first).run(new String[] {"-p", "resume source"}));
+        SessionMeta meta = new SessionStore(tempDir).latest().orElseThrow();
+        String prefix = meta.id().substring(0, meta.id().length() - 2);
+
+        FakeModel second = new FakeModel().thenText("continued");
+        out.reset();
+        err.reset();
+        int exitCode = runner("", second).run(new String[] {"--resume", prefix, "-p", "next"});
+
+        assertEquals(0, exitCode);
+        assertEquals("continued\n", outText());
+        assertEquals(3, second.requests().getFirst().messages().size());
+
+        out.reset();
+        err.reset();
+        assertEquals(1, runner("", new FakeModel()).run(new String[] {"--resume", "nope", "-p", "next"}));
+        assertTrue(errText().contains("Session not found: nope"), errText());
+
+        out.reset();
+        err.reset();
+        assertEquals(2, runner("", new FakeModel()).run(new String[] {"--continue", "--resume", meta.id(), "-p", "x"}));
+        assertTrue(errText().contains("use either --continue or --resume"), errText());
+    }
+
+    @Test
+    void continueWithoutSessionsExitsOne() {
+        int exitCode = runner("", new FakeModel()).run(new String[] {"--continue"});
+
+        assertEquals(1, exitCode);
+        assertTrue(errText().contains("no saved sessions to continue"), errText());
+    }
+
+    @Test
+    void replSupportsCompactUsageSessionsAndPersistsClear() throws Exception {
+        FakeModel model = new FakeModel().thenText("first reply").thenText("second reply");
+        String input = "first question\nsecond question\n/help\n/compact\n/usage\n/sessions\n/clear\n/usage\n/exit\n";
+
+        int exitCode = runner(input, model).run(new String[] {"--plain"});
+
+        assertEquals(0, exitCode);
+        String output = outText();
+        assertTrue(output.contains("Commands: /help  /clear  /compact  /usage  /sessions  /exit"), output);
+        assertTrue(output.contains("Nothing to compact"), output);
+        assertTrue(output.contains("Session:"), output);
+        assertTrue(output.contains("Tokens: input 20 · output 10 · total 30"), output);
+        assertTrue(output.contains("Context: ~"), output);
+        assertTrue(output.contains("Saved sessions"), output);
+        assertTrue(output.contains("first question"), output);
+        assertTrue(output.contains("Conversation cleared."), output);
+        assertTrue(output.contains("Tokens: input 0 · output 0 · total 0"), output);
+
+        SessionStore store = new SessionStore(tempDir);
+        SessionData session = store.load(store.latest().orElseThrow().id());
+        assertTrue(session.messages().isEmpty());
+        assertEquals(Usage.ZERO, session.usage());
+        assertEquals("first question", session.meta().title());
+        assertEquals(2, model.requests().size());
+        assertTrue(output.contains("session: " + session.meta().id()), output);
     }
 
     @Test
@@ -243,11 +365,64 @@ class CliRunnerTest {
                 tempDir,
                 args -> {
                     throw new ProviderConfigException("No API key found");
-                });
+                },
+                tempDir.resolve("home"));
 
         int exitCode = failing.run(new String[] {"-p", "hi"});
 
         assertEquals(1, exitCode);
         assertTrue(errText().contains("No API key found"));
+    }
+
+    @Test
+    void customCommandExpandsInPrintAndRepl() throws Exception {
+        Path commands = tempDir.resolve(".tenon/commands");
+        Files.createDirectories(commands);
+        Files.writeString(
+                commands.resolve("review.md"),
+                "---\ndescription: review code\nargument-hint: <path>\n---\nPlease review $ARGUMENTS in depth.");
+
+        FakeModel printModel = new FakeModel().thenText("print-reviewed");
+        assertEquals(0, runner("", printModel).run(new String[] {"-p", "/review src"}));
+        assertEquals(
+                "Please review src in depth.",
+                textOf(printModel.requests().getFirst().messages().getFirst()));
+        assertTrue(printModel.requests().getFirst().tools().stream().anyMatch(tool -> tool.name().equals("skill")));
+
+        out.reset();
+        err.reset();
+        FakeModel replModel = new FakeModel().thenText("repl-reviewed");
+        int exitCode = runner("/commands\n/review lib\n/exit\n", replModel).run(new String[0]);
+
+        assertEquals(0, exitCode);
+        assertTrue(outText().contains("/review <path> - review code"), outText());
+        assertEquals(
+                "Please review lib in depth.",
+                textOf(replModel.requests().getFirst().messages().getFirst()));
+    }
+
+    @Test
+    void skillsCommandsListLoadAndRefresh() throws Exception {
+        Path skillDir = tempDir.resolve(".tenon/skills/reviewer");
+        Files.createDirectories(skillDir);
+        Files.writeString(
+                skillDir.resolve("SKILL.md"),
+                "---\nname: reviewer\ndescription: Reviews code\n---\nRead the diff before commenting.");
+        Files.writeString(tempDir.resolve("AGENTS.md"), "Always write focused tests.");
+
+        FakeModel model = new FakeModel().thenText("skill-applied");
+        int exitCode = runner("/skills\n/skill reviewer\n/no-such-command\n/refresh\n/exit\n", model)
+                .run(new String[0]);
+
+        assertEquals(0, exitCode);
+        assertTrue(outText().contains("reviewer - Reviews code [project]"), outText());
+        assertTrue(outText().contains("Context reloaded."), outText());
+        assertTrue(errText().contains("unknown command: /no-such-command"), errText());
+        String systemPrompt = model.requests().getFirst().systemPrompt();
+        assertTrue(systemPrompt.contains("Always write focused tests."), systemPrompt);
+        assertTrue(systemPrompt.contains("- reviewer: Reviews code"), systemPrompt);
+        String sent = textOf(model.requests().getFirst().messages().getFirst());
+        assertTrue(sent.contains("Use the skill \"reviewer\""), sent);
+        assertTrue(sent.contains("Read the diff before commenting."), sent);
     }
 }

@@ -5,11 +5,11 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
 
-final class ShellProvider {
+public final class ShellProvider {
 
     private ShellProvider() {}
 
-    static List<String> commandLine(String command) {
+    public static List<String> commandLine(String command) {
         String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
         if (os.contains("win")) {
             String systemRoot = System.getenv("SystemRoot");

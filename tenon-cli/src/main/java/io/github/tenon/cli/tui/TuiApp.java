@@ -15,27 +15,42 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import io.github.tenon.cli.ContextFormat;
+import io.github.tenon.cli.SessionFormat;
 import io.github.tenon.core.TenonVersion;
 import io.github.tenon.core.agent.AgentConfig;
 import io.github.tenon.core.agent.AgentEnvironment;
 import io.github.tenon.core.agent.AgentEvent;
 import io.github.tenon.core.agent.AgentLoop;
 import io.github.tenon.core.agent.AgentResult;
-import io.github.tenon.core.agent.BaseSystemPrompt;
+import io.github.tenon.core.agent.ContextCompressor;
 import io.github.tenon.core.agent.LoopState;
 import io.github.tenon.core.agent.SystemPromptBuilder;
 import io.github.tenon.core.agent.TokenEstimator;
+import io.github.tenon.core.context.ProjectContext;
+import io.github.tenon.core.model.AssistantMessage;
+import io.github.tenon.core.model.ContentPart;
 import io.github.tenon.core.model.FinishReason;
+import io.github.tenon.core.model.Message;
+import io.github.tenon.core.model.SystemMessage;
+import io.github.tenon.core.model.TextPart;
+import io.github.tenon.core.model.ToolCall;
+import io.github.tenon.core.model.ToolDefinition;
+import io.github.tenon.core.model.ToolResultMessage;
 import io.github.tenon.core.model.Usage;
+import io.github.tenon.core.model.UserMessage;
 import io.github.tenon.core.permission.PermissionManager;
 import io.github.tenon.core.permission.PermissionReply;
 import io.github.tenon.core.permission.PermissionRequest;
 import io.github.tenon.core.provider.LanguageModel;
 import io.github.tenon.core.provider.ModelException;
+import io.github.tenon.core.session.SessionData;
+import io.github.tenon.core.session.SessionRecorder;
+import io.github.tenon.core.session.SessionStore;
+import io.github.tenon.core.skill.SkillRegistry;
 import io.github.tenon.core.tool.AskUserHandler;
 import io.github.tenon.core.tool.AskUserOption;
 import io.github.tenon.core.tool.ToolRegistry;
-import io.github.tenon.core.tools.BuiltinTools;
 
 public final class TuiApp {
 
@@ -108,9 +123,12 @@ public final class TuiApp {
     private final Map<String, ToolBlock> activeTools = new HashMap<>();
     private AssistantBlock currentAssistant;
     private ReasoningBlock currentReasoning;
-    private final ToolRegistry toolRegistry = BuiltinTools.registry();
+    private final ProjectContext context;
+    private final ToolRegistry toolRegistry;
     private final LoopState loopState;
     private final AgentLoop agentLoop;
+    private final AgentConfig agentConfig;
+    private final SessionRecorder session;
 
     private final LinkedBlockingQueue<Runnable> uiTasks = new LinkedBlockingQueue<>();
     private volatile boolean running;
@@ -135,22 +153,82 @@ public final class TuiApp {
             AgentConfig config,
             boolean trustMode,
             boolean planMode) {
+        this(
+                terminal,
+                model,
+                modelDisplay,
+                workingDirectory,
+                config,
+                trustMode,
+                planMode,
+                new SessionStore(workingDirectory).newRecorder(modelDisplay),
+                null,
+                ProjectContext.load(workingDirectory));
+    }
+
+    public TuiApp(
+            TuiTerminal terminal,
+            LanguageModel model,
+            String modelDisplay,
+            Path workingDirectory,
+            AgentConfig config,
+            boolean trustMode,
+            boolean planMode,
+            SessionRecorder session,
+            SessionData restored) {
+        this(
+                terminal,
+                model,
+                modelDisplay,
+                workingDirectory,
+                config,
+                trustMode,
+                planMode,
+                session,
+                restored,
+                ProjectContext.load(workingDirectory));
+    }
+
+    public TuiApp(
+            TuiTerminal terminal,
+            LanguageModel model,
+            String modelDisplay,
+            Path workingDirectory,
+            AgentConfig config,
+            boolean trustMode,
+            boolean planMode,
+            SessionRecorder session,
+            SessionData restored,
+            ProjectContext context) {
         this.terminal = Objects.requireNonNull(terminal, "terminal");
         Objects.requireNonNull(model, "model");
         this.modelDisplay = modelDisplay == null ? "model" : modelDisplay;
         this.workingDirectory = workingDirectory.toAbsolutePath().normalize();
         this.trustMode = trustMode;
         AgentConfig effectiveConfig = config == null ? AgentConfig.defaults() : config;
+        this.agentConfig = effectiveConfig;
         this.frameRenderer = new FrameRenderer(terminal);
         this.keyReader = new KeyReader(terminal);
-        this.loopState = new LoopState(SystemPromptBuilder.staticPrompt(BaseSystemPrompt.render(this.workingDirectory)));
+        this.session = session == null
+                ? new SessionStore(this.workingDirectory).newRecorder(this.modelDisplay)
+                : session;
+        this.context = context == null ? ProjectContext.load(this.workingDirectory) : context;
+        this.toolRegistry = this.context.toolRegistry();
+        this.context.setSessionId(this.session.sessionId());
+        List<Message> initial = restored == null ? List.of() : restored.messages();
+        this.loopState = new LoopState(new SystemPromptBuilder(this.context::systemPrompt), initial);
         if (planMode) {
             loopState.toolState().setPlanMode(true);
         }
+        if (restored != null) {
+            this.sessionUsage = restored.usage();
+            restoreBlocks(restored.messages());
+        }
         PermissionManager permissions = new PermissionManager(this.workingDirectory, this::requestPermission, trustMode);
         AskUserHandler askUser = this::requestAskUser;
-        AgentEnvironment environment = new AgentEnvironment(this.workingDirectory, permissions, askUser);
-        this.agentLoop = new AgentLoop(model, toolRegistry, effectiveConfig, environment);
+        AgentEnvironment environment =
+                new AgentEnvironment(this.workingDirectory, permissions, askUser, this.context.hooks());
+        this.agentLoop = new AgentLoop(model, toolRegistry, effectiveConfig, environment, this.session);
         updateContextTokens();
     }
 
@@ -471,24 +549,169 @@ public final class TuiApp {
     }
 
     private void handleSlashCommand(String input) {
-        String name = input.split("\\s+", 2)[0];
+        String[] parts = input.split("\\s+", 2);
+        String name = parts[0];
+        String args = parts.length > 1 ? parts[1].trim() : "";
         switch (name) {
             case "/exit", "/quit" -> exitRequested = true;
-            case "/help" -> blocks.add(new SystemBlock(
-                    "Commands: /help  /clear  /model  /exit\nEnter send · Ctrl+J newline · Esc abort · PgUp/PgDn scroll"));
+            case "/help" -> {
+                String help = "Commands: /help  /clear  /compact  /usage  /sessions  /model  /exit\n"
+                        + "Extended: /skills  /skill <name>  /commands  /refresh\n"
+                        + "Enter send · Ctrl+J newline · Esc abort · PgUp/PgDn scroll";
+                if (!context.commands().all().isEmpty()) {
+                    help += "\n" + ContextFormat.commands(context.commands().all());
+                }
+                blocks.add(new SystemBlock(help));
+            }
             case "/clear" -> {
-                loopState.clear();
-                blocks.clear();
-                activeTools.clear();
-                sessionUsage = Usage.ZERO;
-                contextTokens = 0;
-                blocks.add(new SystemBlock("Conversation cleared."));
+                if (running) {
+                    blocks.add(new SystemBlock("Cannot clear while a turn is running."));
+                } else {
+                    loopState.clear();
+                    session.onClear();
+                    blocks.clear();
+                    activeTools.clear();
+                    sessionUsage = Usage.ZERO;
+                    contextTokens = 0;
+                    blocks.add(new SystemBlock("Conversation cleared."));
+                }
+            }
+            case "/compact" -> {
+                if (running) {
+                    blocks.add(new SystemBlock("Cannot compact while a turn is running."));
+                } else {
+                    blocks.add(new SystemBlock(compactConversation()));
+                }
+            }
+            case "/usage" -> blocks.add(new SystemBlock(SessionFormat.usage(
+                    session.sessionId(),
+                    modelDisplay,
+                    sessionUsage,
+                    contextTokens,
+                    loopState.messages().size(),
+                    agentConfig.compression(),
+                    loopState.toolState().planMode())));
+            case "/sessions" -> blocks.add(new SystemBlock(
+                    SessionFormat.sessions(new SessionStore(workingDirectory).list())));
+            case "/skills" -> blocks.add(new SystemBlock(ContextFormat.skills(context.skills().all())));
+            case "/skill" -> {
+                if (args.isEmpty() || args.equals("list")) {
+                    blocks.add(new SystemBlock(ContextFormat.skills(context.skills().all())));
+                } else if (args.equals("refresh")) {
+                    context.skills().reload();
+                    loopState.systemPrompt().invalidate();
+                    updateContextTokens();
+                    blocks.add(new SystemBlock(
+                            "Skills reloaded (" + context.skills().all().size() + " available)."));
+                } else {
+                    SkillRegistry.Skill skill = context.skills().find(args).orElse(null);
+                    if (skill == null) {
+                        blocks.add(new ErrorBlock("Unknown skill: " + args));
+                    } else {
+                        invokePrompt(ContextFormat.skillPrompt(skill), name);
+                    }
+                }
+            }
+            case "/commands" -> blocks.add(new SystemBlock(ContextFormat.commands(context.commands().all())));
+            case "/refresh" -> {
+                context.reload();
+                loopState.systemPrompt().invalidate();
+                updateContextTokens();
+                blocks.add(new SystemBlock("Context reloaded."));
             }
             case "/model" -> blocks.add(new SystemBlock(
                     "Model: " + modelDisplay + (loopState.toolState().planMode() ? " (plan mode)" : "")));
-            default -> blocks.add(new ErrorBlock("Unknown command: " + name + " (type /help)"));
+            default -> {
+                String commandName = name.startsWith("/") ? name.substring(1) : name;
+                java.util.Optional<String> expanded = context.commands().expand(commandName, args);
+                if (expanded.isPresent()) {
+                    invokePrompt(expanded.get(), name);
+                } else {
+                    blocks.add(new ErrorBlock("Unknown command: " + name + " (type /help)"));
+                }
+            }
         }
         dirty = true;
+    }
+
+    private void invokePrompt(String prompt, String display) {
+        if (running) {
+            queuedInputs.add(prompt);
+            blocks.add(new SystemBlock("Queued: " + display));
+            return;
+        }
+        scrollOffset = 0;
+        startRun(prompt);
+    }
+
+    private String compactConversation() {
+        try {
+            List<ToolDefinition> defs = toolRegistry.definitions(
+                    tool -> !loopState.toolState().planMode() || !tool.writeTool());
+            ContextCompressor.Result result = ContextCompressor.forceCompress(
+                    loopState.messages(), loopState.systemPrompt().render(), defs, agentConfig.compression());
+            if (result.compacted()) {
+                loopState.replaceMessages(result.messages());
+                session.onCompaction(
+                        result.messages(), result.originalTokens(), result.newTokens(), result.droppedMessages());
+                updateContextTokens();
+                return "Compacted conversation: " + result.originalTokens() + " -> " + result.newTokens()
+                        + " tokens (" + result.droppedMessages() + " messages omitted, "
+                        + result.prunedToolResults() + " tool results pruned).";
+            }
+            return "Nothing to compact (" + result.originalTokens() + " tokens, "
+                    + loopState.messages().size() + " messages).";
+        } catch (RuntimeException e) {
+            return "Compaction failed: " + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
+        }
+    }
+
+    private void restoreBlocks(List<Message> messages) {
+        Map<String, ToolBlock> restoredTools = new HashMap<>();
+        for (Message message : messages) {
+            switch (message) {
+                case UserMessage user -> blocks.add(new UserBlock(partsText(user.content())));
+                case AssistantMessage assistant -> {
+                    String text = partsText(assistant.content());
+                    if (!text.isBlank()) {
+                        AssistantBlock block = new AssistantBlock();
+                        block.text.append(text);
+                        block.streaming = false;
+                        blocks.add(block);
+                    }
+                    for (ToolCall call : assistant.toolCalls()) {
+                        ToolBlock tool = new ToolBlock(call.id(), call.name(), call.argumentsJson());
+                        restoredTools.put(call.id(), tool);
+                        blocks.add(tool);
+                    }
+                }
+                case ToolResultMessage result -> {
+                    ToolBlock tool = restoredTools.remove(result.toolCallId());
+                    if (tool == null) {
+                        tool = new ToolBlock(result.toolCallId(), result.toolName(), "");
+                        blocks.add(tool);
+                    }
+                    tool.status = result.isError() ? "error" : "ok";
+                    tool.output = partsText(result.content());
+                }
+                case SystemMessage system -> blocks.add(new SystemBlock(system.content()));
+            }
+        }
+        for (ToolBlock interrupted : restoredTools.values()) {
+            interrupted.status = "error";
+            interrupted.output = "interrupted before completion";
+        }
+    }
+
+    private static String partsText(List<ContentPart> parts) {
+        StringBuilder builder = new StringBuilder();
+        for (ContentPart part : parts) {
+            switch (part) {
+                case TextPart text -> builder.append(text.text());
+                case io.github.tenon.core.model.ImagePart ignored -> builder.append("[image]");
+            }
+        }
+        return builder.toString();
     }
 
     private void startRun(String input) {
@@ -557,6 +780,7 @@ public final class TuiApp {
             case AgentEvent.Compacted compacted -> blocks.add(new SystemBlock(
                     "Context compacted: " + compacted.beforeTokens() + " -> " + compacted.afterTokens()
                             + " tokens (" + compacted.droppedMessages() + " messages omitted)"));
+            case AgentEvent.HookBlocked blocked -> blocks.add(new ErrorBlock(blocked.message()));
             case AgentEvent.TurnCompleted ignored -> {
                 // finishRun handles completion
             }

@@ -57,6 +57,25 @@ class ContextCompressorTest {
     }
 
     @Test
+    void forceCompressCompactsEvenBelowThreshold() {
+        List<Message> messages = new ArrayList<>(List.of(
+                UserMessage.ofText("first question ".repeat(20)),
+                AssistantMessage.text("first answer ".repeat(20)),
+                UserMessage.ofText("second question with some words"),
+                AssistantMessage.text("second answer")));
+        CompressionPolicy policy = new CompressionPolicy(100_000, 0.8, 10);
+
+        assertFalse(ContextCompressor.compress(messages, "sys", List.of(), policy).compacted());
+
+        ContextCompressor.Result forced = ContextCompressor.forceCompress(messages, "sys", List.of(), policy);
+
+        assertTrue(forced.compacted());
+        assertTrue(forced.droppedMessages() > 0);
+        assertInstanceOf(SystemMessage.class, forced.messages().getFirst());
+        assertTrue(forced.newTokens() < forced.originalTokens());
+    }
+
+    @Test
     void dropsOldestGroupsAndKeepsRecentCompleteGroup() {
         List<Message> messages = new ArrayList<>(List.of(
                 UserMessage.ofText("first"),

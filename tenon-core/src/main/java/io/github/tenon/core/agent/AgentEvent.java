@@ -1,5 +1,6 @@
 package io.github.tenon.core.agent;
 
+import io.github.tenon.core.hook.HookEvent;
 import io.github.tenon.core.model.ToolCall;
 import io.github.tenon.core.tool.ToolResult;
 
@@ -10,6 +11,7 @@ public sealed interface AgentEvent
                 AgentEvent.ToolEnd,
                 AgentEvent.Retry,
                 AgentEvent.Compacted,
+                AgentEvent.HookBlocked,
                 AgentEvent.TurnCompleted {
 
     record TextDelta(String text) implements AgentEvent {}
@@ -23,6 +25,8 @@ public sealed interface AgentEvent
     record Retry(int attempt, long delayMillis, String reason) implements AgentEvent {}
 
     record Compacted(int beforeTokens, int afterTokens, int droppedMessages) implements AgentEvent {}
+
+    record HookBlocked(HookEvent hook, String message) implements AgentEvent {}
 
     record TurnCompleted(AgentResult result) implements AgentEvent {}
 }

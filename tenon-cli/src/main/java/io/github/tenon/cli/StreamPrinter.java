@@ -48,6 +48,8 @@ final class StreamPrinter {
             case AgentEvent.Compacted compacted -> err.println("[context] compacted "
                     + compacted.beforeTokens() + " -> " + compacted.afterTokens() + " tokens, "
                     + compacted.droppedMessages() + " messages omitted");
+            case AgentEvent.HookBlocked blocked ->
+                    err.println("[hook] " + blocked.hook().key() + " blocked: " + blocked.message());
             case AgentEvent.TurnCompleted ignored -> {
                 // finishTurn() handles trailing output
             }

@@ -7,6 +7,7 @@ public record CliArgs(
         boolean help,
         boolean version,
         boolean smoke,
+        boolean sessions,
         boolean print,
         boolean plan,
         boolean continueSession,
@@ -18,10 +19,29 @@ public record CliArgs(
         Integer maxTurns,
         List<String> positional) {
 
+    public CliArgs withModel(String newModel) {
+        return new CliArgs(
+                help,
+                version,
+                smoke,
+                sessions,
+                print,
+                plan,
+                continueSession,
+                trust,
+                plain,
+                resume,
+                name,
+                newModel,
+                maxTurns,
+                positional);
+    }
+
     public static CliArgs parse(String[] args) {
         boolean help = false;
         boolean version = false;
         boolean smoke = false;
+        boolean sessions = false;
         boolean print = false;
         boolean plan = false;
         boolean continueSession = false;
@@ -54,6 +74,7 @@ public record CliArgs(
                     case "-h", "--help" -> help = true;
                     case "-v", "--version" -> version = true;
                     case "--smoke" -> smoke = true;
+                    case "--sessions" -> sessions = true;
                     case "-p", "--print" -> print = true;
                     case "--plan" -> plan = true;
                     case "-c", "--continue" -> continueSession = true;
@@ -75,6 +96,7 @@ public record CliArgs(
                 help,
                 version,
                 smoke,
+                sessions,
                 print,
                 plan,
                 continueSession,

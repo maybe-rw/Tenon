@@ -27,6 +27,7 @@ import io.github.tenon.core.model.UserMessage;
 import io.github.tenon.core.provider.ChatRequest;
 import io.github.tenon.core.provider.ModelEvent;
 import io.github.tenon.core.provider.ModelException;
+import io.github.tenon.core.session.ConversationJournal;
 import io.github.tenon.core.tool.Tool;
 import io.github.tenon.core.tool.ToolContext;
 import io.github.tenon.core.tool.ToolRegistry;
@@ -449,5 +450,79 @@ class AgentLoopTest {
         assertInstanceOf(UserMessage.class, last);
         assertEquals("new question", messageText(last));
         assertTrue(request.messages().stream().noneMatch(ToolResultMessage.class::isInstance));
+    }
+
+    @Test
+    void journalsMessagesAndUsageAcrossToolRounds() {
+        ToolRegistry registry = new ToolRegistry(List.of(tool("echo", call -> ToolResult.ofText("ok"))));
+        ScriptedModel model = new ScriptedModel()
+                .thenToolCalls(new Usage(10, 5, 0, 0), new ToolCall("c1", "echo", "{}"))
+                .thenText("done");
+        List<Message> recorded = new ArrayList<>();
+        List<Usage> recordedUsage = new ArrayList<>();
+        List<Integer> compactions = new ArrayList<>();
+        ConversationJournal journal = new ConversationJournal() {
+            @Override
+            public void onMessage(Message message) {
+                recorded.add(message);
+            }
+
+            @Override
+            public void onCompaction(
+                    List<Message> messages, int beforeTokens, int afterTokens, int droppedMessages) {
+                compactions.add(droppedMessages);
+            }
+
+            @Override
+            public void onUsage(Usage usage) {
+                recordedUsage.add(usage);
+            }
+        };
+        AgentLoop loop = new AgentLoop(
+                model, registry, AgentConfig.defaults(), AgentEnvironment.defaults(), journal);
+        LoopState state = new LoopState("sys");
+
+        AgentResult result = loop.run("go", state);
+
+        assertEquals(state.messages(), recorded);
+        assertEquals(4, recorded.size());
+        assertEquals(List.of(result.usage()), recordedUsage);
+        assertTrue(compactions.isEmpty());
+    }
+
+    @Test
+    void journalsCompactionSnapshot() {
+        List<Message> initial = new ArrayList<>();
+        for (int i = 0; i < 6; i++) {
+            initial.add(UserMessage.ofText("u".repeat(40) + i));
+            initial.add(AssistantMessage.text("a".repeat(400) + i));
+        }
+        List<Message> withNewUser = new ArrayList<>(initial);
+        withNewUser.add(UserMessage.ofText("new question"));
+        int fullTokens = TokenEstimator.estimateRequest("sys", withNewUser, List.of());
+        CompressionPolicy policy = new CompressionPolicy((int) Math.ceil(fullTokens / 0.8) - 10, 0.8, 80);
+        List<Message> snapshot = new ArrayList<>();
+        ConversationJournal journal = new ConversationJournal() {
+            @Override
+            public void onCompaction(
+                    List<Message> messages, int beforeTokens, int afterTokens, int droppedMessages) {
+                snapshot.clear();
+                snapshot.addAll(messages);
+            }
+        };
+        ScriptedModel model = new ScriptedModel().thenText("ok");
+        AgentLoop loop = new AgentLoop(
+                model,
+                new ToolRegistry(),
+                AgentConfig.defaults().withCompression(policy),
+                AgentEnvironment.defaults(),
+                journal);
+        LoopState state = new LoopState(SystemPromptBuilder.staticPrompt("sys"), initial);
+
+        loop.run("new question", state);
+
+        assertFalse(snapshot.isEmpty());
+        assertEquals(model.requests().getFirst().messages(), snapshot);
+        assertInstanceOf(SystemMessage.class, snapshot.getFirst());
     }
 }

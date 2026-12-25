@@ -19,6 +19,7 @@ class CliArgsTest {
         assertFalse(args.help());
         assertFalse(args.version());
         assertFalse(args.smoke());
+        assertFalse(args.sessions());
         assertFalse(args.print());
         assertFalse(args.plan());
         assertFalse(args.continueSession());
@@ -33,11 +34,14 @@ class CliArgsTest {
 
     @Test
     void parsesShortAndLongFlags() {
-        CliArgs args = CliArgs.parse(new String[] {"-h", "--version", "--smoke", "-p", "--plan", "-c", "--trust", "--plain"});
+        CliArgs args = CliArgs.parse(new String[] {
+            "-h", "--version", "--smoke", "--sessions", "-p", "--plan", "-c", "--trust", "--plain"
+        });
 
         assertTrue(args.help());
         assertTrue(args.version());
         assertTrue(args.smoke());
+        assertTrue(args.sessions());
         assertTrue(args.print());
         assertTrue(args.plan());
         assertTrue(args.continueSession());

@@ -51,7 +51,7 @@ public final class LoopState {
         messages.add(message);
     }
 
-    void replaceMessages(List<Message> newMessages) {
+    public void replaceMessages(List<Message> newMessages) {
         messages.clear();
         messages.addAll(newMessages);
     }

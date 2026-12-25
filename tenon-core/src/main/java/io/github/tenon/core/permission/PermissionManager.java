@@ -18,7 +18,15 @@ public final class PermissionManager {
     private static final ObjectMapper MAPPER = JsonMapper.builder().build();
 
     private static final Set<String> ALWAYS_ALLOW_TOOLS = Set.of(
-            "readFile", "glob", "grep", "listDir", "askUser", "todoWrite", "enterPlanMode", "exitPlanMode");
+            "readFile",
+            "glob",
+            "grep",
+            "listDir",
+            "askUser",
+            "todoWrite",
+            "enterPlanMode",
+            "exitPlanMode",
+            "skill");
 
     private final Path workingDirectory;
     private final PermissionPrompt prompt;

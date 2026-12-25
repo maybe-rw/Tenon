@@ -33,4 +33,13 @@ public record ToolResult(List<ContentPart> content, boolean isError) {
     public ToolResult withContent(List<ContentPart> newContent) {
         return new ToolResult(new ArrayList<>(newContent), isError);
     }
+
+    public ToolResult appendText(String extra) {
+        if (extra == null || extra.isEmpty()) {
+            return this;
+        }
+        List<ContentPart> combined = new ArrayList<>(content);
+        combined.add(new TextPart(extra));
+        return new ToolResult(combined, isError);
+    }
 }

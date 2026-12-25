@@ -30,13 +30,29 @@ public final class ContextCompressor {
         if (originalTokens <= threshold) {
             return new Result(List.copyOf(messages), originalTokens, originalTokens, 0, 0, false);
         }
+        return compressInternal(messages, systemPrompt, tools, policy, originalTokens, false);
+    }
 
+    public static Result forceCompress(
+            List<Message> messages, String systemPrompt, List<ToolDefinition> tools, CompressionPolicy policy) {
+        int originalTokens = TokenEstimator.estimateRequest(systemPrompt, messages, tools);
+        return compressInternal(messages, systemPrompt, tools, policy, originalTokens, true);
+    }
+
+    private static Result compressInternal(
+            List<Message> messages,
+            String systemPrompt,
+            List<ToolDefinition> tools,
+            CompressionPolicy policy,
+            int originalTokens,
+            boolean force) {
+        int threshold = policy.thresholdTokens();
         List<Message> working = new ArrayList<>(messages);
         int pruned = pruneOldToolResults(working, policy.keepRecentTokens());
 
         int currentTokens = TokenEstimator.estimateRequest(systemPrompt, working, tools);
         int dropped = 0;
-        if (currentTokens > threshold) {
+        if (force || currentTokens > threshold) {
             List<int[]> groups = groupRanges(working);
             int keepFromGroup = groups.size();
             int budget = 0;
